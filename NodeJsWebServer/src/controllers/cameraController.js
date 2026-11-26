@@ -2,7 +2,7 @@ const fs = require("fs/promises");
 const path = require("path");
 const { randomUUID } = require("crypto");
 
-const { getClientSnapshot, publish, topics } = require("../mqttBroker");
+const { getClientSnapshot, listClientSnapshots, publish, topics } = require("../mqttBroker");
 const { getCameraConfigs, getCameraConfigById, getCameraImageProfiles } = require("../config/cameraConfig");
 const { getEsp32BridgeSnapshot } = require("../services/esp32TranscodeService");
 const {
@@ -280,8 +280,19 @@ function buildCameraOverview(config) {
   const lastStatusValue = getLatestTopicValue(statusTopics, "last_status");
   const audioDbValue = getLatestTopicValue(statusTopics, "audio_db");
 
-  const mqttClient = getClientSnapshot(config.mqttClientId);
+  const directClient = getClientSnapshot(config.mqttClientId);
+  const fallbackClient =
+    !directClient?.connected && typeof listClientSnapshots === "function"
+      ? listClientSnapshots().find(
+          (client) =>
+            client?.connected &&
+            typeof client.lastTopic === "string" &&
+            client.lastTopic.startsWith(`${config.mqttTopicBase}/`)
+        ) || null
+      : null;
+  const mqttClient = directClient?.connected ? directClient : (fallbackClient || directClient);
   const reportedOnline = parseBoolean(onlineValue);
+  const onlineTopicEntry = statusTopics.find((entry) => entry.suffix === "online") || null;
   const reportedConfig = parseJson(configValue);
   const streamStatus = parseJson(streamValue);
   const streamConfig = {
@@ -307,7 +318,12 @@ function buildCameraOverview(config) {
   const parsedAudioDb = audioDbValue !== "" && Number.isFinite(Number(audioDbValue))
     ? Number(audioDbValue)
     : null;
-  const online = mqttClient ? Boolean(mqttClient.connected && reportedOnline !== false) : reportedOnline;
+  const hasFreshOfflineReport =
+    reportedOnline === false &&
+    (!mqttClient?.connectedAt || (onlineTopicEntry?.timestamp || 0) >= mqttClient.connectedAt);
+  const online = mqttClient
+    ? Boolean(mqttClient.connected && !hasFreshOfflineReport)
+    : reportedOnline;
   const cameraState = config.kind === "esp32-p4"
     ? (
         online === false

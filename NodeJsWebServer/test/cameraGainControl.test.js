@@ -656,3 +656,59 @@ test("ESP32-P4 audio settings and overview endpoints resolve camera cleanly", as
   assert.equal(getRes.statusCode, 200);
   assert.equal(getRes.body.ok, true);
 });
+
+test("Pi camera stays online when MQTT client reconnected after an older offline LWT", () => {
+  const now = Date.now();
+  const { controller, topics } = controllerWithBroker();
+  const pi = cameraConfig.getCameraConfigs("localhost").find((item) => item.kind === "pi");
+  // Simulate an older LWT online=false before a fresh reconnect
+  topics.set(`${pi.mqttTopicBase}/status/online`, { lastMessage: "false", timestamp: now - 60000 });
+  topics.set(`${pi.mqttTopicBase}/status/state`, { lastMessage: "streaming", timestamp: now });
+
+  // Override connectedAt via a fresh controller instance with connectedAt = now
+  const file = path.join(__dirname, "../src/controllers/cameraController.js");
+  const nativeRequire = createRequire(file);
+  const mod = { exports: {} };
+  const deps = {
+    "../mqttBroker": {
+      topics,
+      getClientSnapshot: () => ({ connected: true, connectedAt: now - 5000 }),
+      listClientSnapshots: () => [],
+      publish: async () => {},
+    },
+    "../config/cameraConfig": cameraConfig,
+    "../services/esp32TranscodeService": { getEsp32BridgeSnapshot: () => null },
+    "../services/cameraTimelapseCaptureService": { getCameraTimelapseCaptureSnapshot: () => null },
+    "../services/timelapseService": {},
+    "../services/cameraAudioService": {
+      getCameraAudioSnapshotSync: () => null,
+      getCameraAudioSnapshot: async () => null,
+      listAudioClips: async () => [],
+      resolveAudioClipFile: async () => null,
+      deleteAudioClip: async () => false,
+      triggerAudioEvent: async () => null,
+      updateSettings: async () => ({}),
+    },
+  };
+  vm.runInNewContext(fs.readFileSync(file, "utf8"), {
+    module: mod,
+    require(id) {
+      if (Object.hasOwn(deps, id)) return deps[id];
+      if (["fs/promises", "path", "crypto"].includes(id)) return nativeRequire(id);
+      throw new Error(`Unexpected dependency: ${id}`);
+    },
+  }, { filename: file });
+
+  const res = response();
+  mod.exports.getOverview({ hostname: "localhost" }, res);
+  const piOverview = res.body.cameras.find((c) => c.cameraId === pi.cameraId);
+  assert.equal(piOverview.status.online, true);
+  assert.equal(piOverview.status.streaming, true);
+
+  // A fresh offline report published AFTER connectedAt still marks it offline
+  topics.set(`${pi.mqttTopicBase}/status/online`, { lastMessage: "false", timestamp: now });
+  const res2 = response();
+  mod.exports.getOverview({ hostname: "localhost" }, res2);
+  const piOverview2 = res2.body.cameras.find((c) => c.cameraId === pi.cameraId);
+  assert.equal(piOverview2.status.online, false);
+});

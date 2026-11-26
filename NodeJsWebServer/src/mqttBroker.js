@@ -255,11 +255,13 @@ function getKeepaliveMs(client) {
 function touchClient(client, patch = {}) {
   if (!client?.id) return;
   const entry = clients.get(client.id) || {};
+  const now = Date.now();
   clients.set(client.id, {
     ...entry,
     id: client.id,
     connected: patch.connected ?? true,
-    last: Date.now(),
+    connectedAt: patch.connectedAt ?? entry.connectedAt ?? now,
+    last: now,
     keepaliveMs: patch.keepaliveMs ?? entry.keepaliveMs ?? getKeepaliveMs(client),
     lastTopic: patch.lastTopic ?? entry.lastTopic ?? null,
     disconnectReason: patch.disconnectReason ?? entry.disconnectReason ?? null
@@ -296,9 +298,13 @@ function getClientSnapshot(id) {
   const entry = clients.get(id);
   if (!entry) return null;
 
+  const liveAedesClient = aedes.clients?.[id];
+  const liveConnected = Boolean(entry.connected && liveAedesClient && !liveAedesClient.closed);
+
   return {
     id,
-    connected: isClientConnected(entry),
+    connected: liveConnected || isClientConnected(entry),
+    connectedAt: entry.connectedAt || null,
     last: entry.last || null,
     lastTopic: entry.lastTopic || null,
     keepaliveMs: entry.keepaliveMs || 0,
@@ -311,11 +317,11 @@ function listClientSnapshots() {
 }
 
 aedes.on('client', (c) => {
-  touchClient(c, { connected: true, keepaliveMs: getKeepaliveMs(c), disconnectReason: null });
+  touchClient(c, { connected: true, connectedAt: Date.now(), keepaliveMs: getKeepaliveMs(c), disconnectReason: null });
   console.log('[MQTT] client connected', c.id);
 });
 aedes.on('clientReady', (c) => {
-  touchClient(c, { connected: true, keepaliveMs: getKeepaliveMs(c), disconnectReason: null });
+  touchClient(c, { connected: true, connectedAt: Date.now(), keepaliveMs: getKeepaliveMs(c), disconnectReason: null });
   console.log('[MQTT] client ready', c.id);
 });
 aedes.on('clientDisconnect', (c) => {
