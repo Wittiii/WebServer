@@ -110,7 +110,7 @@ function updateMuteUi() {
   muteBtnEl.classList.toggle("is-active", !muted);
 }
 
-export function disconnectAudioPlayer() {
+export function disconnectAudioPlayer({ fallbackToIframe = false } = {}) {
   activeWhepUrl = "";
   webrtcStreamActive = false;
   stopVuLoop();
@@ -124,7 +124,12 @@ export function disconnectAudioPlayer() {
     streamVideoEl.srcObject = null;
     streamVideoEl.hidden = true;
   }
-  if (streamFrameEl) {
+  if (streamFrameEl && fallbackToIframe && window.location.protocol !== "https:") {
+    const webrtcPage = currentCameraRef?.stream?.urls?.webrtcPage;
+    if (webrtcPage && streamFrameEl.dataset.src !== webrtcPage) {
+      streamFrameEl.src = webrtcPage;
+      streamFrameEl.dataset.src = webrtcPage;
+    }
     streamFrameEl.hidden = false;
   }
 }
@@ -160,7 +165,13 @@ async function connectWhepPlayer(whepUrl, cameraId) {
         streamVideoEl.muted = true;
         streamVideoEl.volume = Number(volumeEl?.value ?? 0.8);
         streamVideoEl.hidden = false;
-        if (streamFrameEl) streamFrameEl.hidden = true;
+        if (streamFrameEl) {
+          streamFrameEl.hidden = true;
+          if (streamFrameEl.dataset.src) {
+            streamFrameEl.src = "about:blank";
+            streamFrameEl.dataset.src = "";
+          }
+        }
         updateMuteUi();
         streamVideoEl.play().catch(() => {});
         startWebAudioVu(remoteStream);
@@ -207,7 +218,7 @@ async function connectWhepPlayer(whepUrl, cameraId) {
     return true;
   } catch {
     if (activeWhepUrl === sessionKey) {
-      disconnectAudioPlayer();
+      disconnectAudioPlayer({ fallbackToIframe: true });
     }
     return false;
   }

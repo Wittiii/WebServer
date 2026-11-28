@@ -724,9 +724,26 @@ function renderStream(camera) {
   if (openHlsEl) openHlsEl.href = urls.hlsPage;
   if (openRtspEl) openRtspEl.href = urls.rtsp;
 
-  if (streamFrame && streamFrame.dataset.src !== urls.webrtcPage) {
-    streamFrame.src = urls.webrtcPage;
-    streamFrame.dataset.src = urls.webrtcPage;
+  const useNativeWhep = Boolean(
+    (camera.capabilities?.audio || window.location.protocol === "https:") &&
+    urls.webrtcWhep &&
+    camera.status?.streaming
+  );
+
+  if (streamFrame) {
+    if (useNativeWhep) {
+      if (streamFrame.dataset.src !== "") {
+        streamFrame.src = "about:blank";
+        streamFrame.dataset.src = "";
+      }
+      streamFrame.hidden = true;
+    } else {
+      streamFrame.hidden = false;
+      if (streamFrame.dataset.src !== urls.webrtcPage) {
+        streamFrame.src = urls.webrtcPage;
+        streamFrame.dataset.src = urls.webrtcPage;
+      }
+    }
   }
 
   if (streamHintEl) {
