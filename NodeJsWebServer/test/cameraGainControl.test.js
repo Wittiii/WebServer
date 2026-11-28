@@ -272,8 +272,10 @@ test("P4 stream JSON drives streaming state, image controls and reported values"
   assert.equal(res.body.summary.streaming, 1);
   assert.equal(overview.requiresCommandAck, true);
   assert.equal(overview.stream.currentConfig.brightness, 12);
-  assert.equal(overview.controls.fields.length, 1);
-  assert.equal(overview.controls.fields[0].key, "brightness");
+  assert.deepEqual(
+    Array.from(overview.controls.fields, (field) => field.key),
+    ["brightness", "speaker_volume", "mic_gain_db", "talk_mic_mute"]
+  );
   add("stream", { active: false });
   res = response(); controller.getOverview({ hostname: "localhost" }, res);
   assert.equal(res.body.summary.streaming, 0);
@@ -711,4 +713,59 @@ test("Pi camera stays online when MQTT client reconnected after an older offline
   mod.exports.getOverview({ hostname: "localhost" }, res2);
   const piOverview2 = res2.body.cameras.find((c) => c.cameraId === pi.cameraId);
   assert.equal(piOverview2.status.online, false);
+});
+
+test("ESP32-P4 audio/talkback controls validate and publish; sensor & audio status topics populate overview", async () => {
+  const { controller, published, topics } = controllerWithBroker();
+  const camera = p4Camera();
+  const now = Date.now();
+  topics.set(`${camera.mqttTopicBase}/status/online`, { lastMessage: "true", timestamp: now });
+  topics.set(`${camera.mqttTopicBase}/status/config`, { lastMessage: JSON.stringify({ talkback_port: 3234 }), timestamp: now });
+  topics.set(`${camera.mqttTopicBase}/status/stream`, { lastMessage: JSON.stringify({ active: true, audio: true, audio_codec: "aac", talk_active: true }), timestamp: now });
+  topics.set(`${camera.mqttTopicBase}/status/speaker_volume`, { lastMessage: "75", timestamp: now });
+  topics.set(`${camera.mqttTopicBase}/status/mic_gain_db`, { lastMessage: "30", timestamp: now });
+  topics.set(`${camera.mqttTopicBase}/status/talk_mic_mute`, { lastMessage: "true", timestamp: now });
+  topics.set(`${camera.mqttTopicBase}/status/talk_active`, { lastMessage: "true", timestamp: now });
+  topics.set(`${camera.mqttTopicBase}/status/sensor`, {
+    lastMessage: JSON.stringify({ audio_frames: 4200, audio_dropped: 2, min_free_heap_bytes: 512000 }),
+    timestamp: now,
+  });
+
+  const overviewRes = response();
+  controller.getOverview({ hostname: "localhost" }, overviewRes);
+  const p4Overview = overviewRes.body.cameras.find((c) => c.cameraId === camera.cameraId);
+  assert.equal(p4Overview.audio.talkActive, true);
+  assert.equal(p4Overview.audio.speakerVolume, 75);
+  assert.equal(p4Overview.audio.micGainDb, 30);
+  assert.equal(p4Overview.audio.talkMicMute, true);
+  assert.equal(p4Overview.audio.talkbackPort, 3234);
+  assert.equal(p4Overview.audio.audioFrames, 4200);
+  assert.equal(p4Overview.audio.audioDropped, 2);
+  assert.equal(p4Overview.status.minFreeHeapBytes, 512000);
+
+  const okRes = response();
+  await controller.sendCommand({
+    hostname: "localhost",
+    body: {
+      cameraId: camera.cameraId,
+      action: "set",
+      settings: { speaker_volume: 65, mic_gain_db: 18, talk_mic_mute: true },
+    },
+  }, okRes);
+  assert.equal(okRes.statusCode, 200);
+  assert.equal(published[0].topic, `${camera.mqttTopicBase}/cmd/set`);
+  assert.equal(published[0].options.qos, 1);
+  assert.equal(Boolean(published[0].options.retain), false);
+  assert.equal(published[0].payload.speaker_volume, 65);
+  assert.equal(published[0].payload.mic_gain_db, 18);
+  assert.equal(published[0].payload.talk_mic_mute, true);
+
+  for (const invalid of [{ speaker_volume: 101 }, { speaker_volume: -1 }, { mic_gain_db: 43 }, { talk_mic_mute: "maybe" }]) {
+    const badRes = response();
+    await controller.sendCommand({
+      hostname: "localhost",
+      body: { cameraId: camera.cameraId, action: "set", settings: invalid },
+    }, badRes);
+    assert.equal(badRes.statusCode, 400);
+  }
 });

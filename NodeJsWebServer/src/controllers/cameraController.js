@@ -279,6 +279,11 @@ function buildCameraOverview(config) {
   const rtspUrlValue = getLatestTopicValue(statusTopics, "rtsp_url");
   const lastStatusValue = getLatestTopicValue(statusTopics, "last_status");
   const audioDbValue = getLatestTopicValue(statusTopics, "audio_db");
+  const speakerVolumeValue = getLatestTopicValue(statusTopics, "speaker_volume");
+  const micGainDbValue = getLatestTopicValue(statusTopics, "mic_gain_db");
+  const talkMicMuteValue = getLatestTopicValue(statusTopics, "talk_mic_mute");
+  const talkActiveValue = getLatestTopicValue(statusTopics, "talk_active");
+  const sensorValue = getLatestTopicValue(statusTopics, "sensor");
 
   const directClient = getClientSnapshot(config.mqttClientId);
   const fallbackClient =
@@ -295,10 +300,28 @@ function buildCameraOverview(config) {
   const onlineTopicEntry = statusTopics.find((entry) => entry.suffix === "online") || null;
   const reportedConfig = parseJson(configValue);
   const streamStatus = parseJson(streamValue);
+  const sensorStatus = parseJson(sensorValue);
+  const parsedSpeakerVolume =
+    speakerVolumeValue !== "" && Number.isFinite(Number(speakerVolumeValue))
+      ? Number(speakerVolumeValue)
+      : (typeof reportedConfig?.speaker_volume === "number" ? reportedConfig.speaker_volume : null);
+  const parsedMicGainDb =
+    micGainDbValue !== "" && Number.isFinite(Number(micGainDbValue))
+      ? Number(micGainDbValue)
+      : (typeof reportedConfig?.mic_gain_db === "number" ? reportedConfig.mic_gain_db : null);
+  const parsedTalkMicMute =
+    parseBoolean(talkMicMuteValue) ??
+    (typeof reportedConfig?.talk_mic_mute === "boolean" ? reportedConfig.talk_mic_mute : null);
+  const parsedTalkActive =
+    parseBoolean(talkActiveValue) ??
+    (typeof streamStatus?.talk_active === "boolean" ? streamStatus.talk_active : null);
   const streamConfig = {
     ...(streamStatus && typeof streamStatus === "object" ? streamStatus : {}),
     ...(reportedConfig && typeof reportedConfig === "object" ? reportedConfig : {}),
     ...(config.kind === "esp32-p4" && reportedConfig?.image && typeof reportedConfig.image === "object" ? reportedConfig.image : {}),
+    ...(parsedSpeakerVolume !== null ? { speaker_volume: parsedSpeakerVolume } : {}),
+    ...(parsedMicGainDb !== null ? { mic_gain_db: parsedMicGainDb } : {}),
+    ...(parsedTalkMicMute !== null ? { talk_mic_mute: parsedTalkMicMute } : {}),
   };
   const commandAcknowledgement = statusTopics
     .filter((entry) => entry.suffix.startsWith("command/"))
@@ -396,6 +419,19 @@ function buildCameraOverview(config) {
           streamingAudio: streamStatus?.audio ?? null,
           audioCodec: streamStatus?.audio_codec || config.capabilities.audioCodec || "aac",
           webrtcAudioCodec: config.capabilities.webrtcAudioCodec || "opus",
+          talkActive: parsedTalkActive,
+          speakerVolume: parsedSpeakerVolume,
+          micGainDb: parsedMicGainDb,
+          talkMicMute: parsedTalkMicMute,
+          talkbackPort: Number.isInteger(reportedConfig?.talkback_port)
+            ? reportedConfig.talkback_port
+            : (config.capabilities.intercomPort || 3234),
+          audioFrames: sensorStatus && Number.isFinite(Number(sensorStatus.audio_frames))
+            ? Number(sensorStatus.audio_frames)
+            : null,
+          audioDropped: sensorStatus && Number.isFinite(Number(sensorStatus.audio_dropped))
+            ? Number(sensorStatus.audio_dropped)
+            : null,
           ...(audioSnapshot || {}),
           currentDb: audioSnapshot?.currentDb ?? parsedAudioDb,
         }
@@ -422,6 +458,9 @@ function buildCameraOverview(config) {
       wifiRssi: wifiRssiValue === "" ? null : Number(wifiRssiValue),
       uptimeSeconds: Number(uptimeValue || 0),
       freeHeapBytes: Number(freeHeapValue || 0),
+      minFreeHeapBytes: sensorStatus && Number.isFinite(Number(sensorStatus.min_free_heap_bytes))
+        ? Number(sensorStatus.min_free_heap_bytes)
+        : null,
       lastCommand: {
         id: commandAcknowledgement?.entry.suffix.slice("command/".length) || commandIdValue || "",
         name: commandAcknowledgement?.payload.command || commandNameValue || "",

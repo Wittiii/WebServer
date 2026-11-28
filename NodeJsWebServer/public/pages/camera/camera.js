@@ -599,6 +599,9 @@ function renderState(camera) {
       <div><strong>${camera.kind === "esp32-p4" ? "Encoder-FPS" : "Quell-FPS"}</strong><span>${escapeHtml(camera.status.frameFps ?? "-")}</span></div>
       ${camera.kind === "esp32-p4" ? `<div><strong>Publisher-FPS</strong><span>${escapeHtml(camera.status.publisherReadFps || "-")}</span></div>` : ""}
       ${camera.capabilities?.audio ? `<div><strong>Audio (ES8311)</strong><span>${escapeHtml((camera.audio?.audioCodec || "aac").toUpperCase())} → ${escapeHtml((camera.audio?.webrtcAudioCodec || "opus").toUpperCase())}${camera.audio?.currentDb != null ? ` (${Number(camera.audio.currentDb).toFixed(1)} dBFS)` : ""}</span></div>` : ""}
+      ${camera.capabilities?.intercom ? `<div><strong>Gegensprechen</strong><span>${camera.audio?.talkActive ? "AKTIV" : "Bereit"} (Port ${escapeHtml(camera.audio?.talkbackPort || 3234)})</span></div>` : ""}
+      ${camera.capabilities?.audio && (camera.audio?.speakerVolume != null || camera.audio?.micGainDb != null) ? `<div><strong>Audio-Pegel / Gain</strong><span>LS ${escapeHtml(camera.audio?.speakerVolume ?? "-")}% · Mic ${escapeHtml(camera.audio?.micGainDb ?? "-")} dB · Mic-Mute ${camera.audio?.talkMicMute === true ? "AN" : camera.audio?.talkMicMute === false ? "AUS" : "-"}</span></div>` : ""}
+      ${camera.capabilities?.audio && camera.audio?.audioFrames != null ? `<div><strong>Audio-Frames / Verworfen</strong><span>${escapeHtml(camera.audio.audioFrames)} / ${escapeHtml(camera.audio.audioDropped ?? 0)}</span></div>` : ""}
       <div><strong>Publisher</strong><span>${camera.status.publisherConnected === true ? "VERBUNDEN" : camera.status.publisherConnected === false ? "GETRENNT" : "-"}</span></div>
       <div><strong>Reconnects</strong><span>${escapeHtml(camera.status.reconnectCount ?? "-")}</span></div>
       <div><strong>WLAN / MQTT Reconnects</strong><span>${escapeHtml(camera.status.wifiReconnectCount ?? 0)} / ${escapeHtml(camera.status.mqttReconnectCount ?? 0)}</span></div>
@@ -607,6 +610,7 @@ function renderState(camera) {
       <div><strong>WLAN Signal</strong><span>${camera.status.wifiRssi != null ? `${escapeHtml(camera.status.wifiRssi)} dBm` : "-"}</span></div>
       <div><strong>Geraete-Laufzeit</strong><span>${camera.status.uptimeSeconds ? `${escapeHtml(camera.status.uptimeSeconds)} s` : "-"}</span></div>
       <div><strong>Freier Geraetespeicher</strong><span>${camera.status.freeHeapBytes ? escapeHtml(formatBytes(camera.status.freeHeapBytes)) : "-"}</span></div>
+      ${camera.status.minFreeHeapBytes != null ? `<div><strong>Min. freier Speicher</strong><span>${escapeHtml(formatBytes(camera.status.minFreeHeapBytes))}</span></div>` : ""}
       <div><strong>Stream Laufzeit</strong><span>${camera.status.streamUptimeSeconds ? `${escapeHtml(camera.status.streamUptimeSeconds)} s` : "-"}</span></div>
       <div><strong>Daten zuletzt</strong><span>${camera.status.streamLastDataAgeSeconds != null ? `${escapeHtml(camera.status.streamLastDataAgeSeconds)} s` : "-"}</span></div>
       <div><strong>Bridge Status</strong><span>${escapeHtml(bridge?.state || "-")}</span></div>

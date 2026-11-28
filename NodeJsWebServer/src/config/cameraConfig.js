@@ -371,7 +371,11 @@ function createEsp32P4CameraConfig(hostname, mediaConfig) {
         { key: "server_capture_enabled", label: "Zeitrafferaufnahme aktiv", type: "checkbox", group: "Zeitraffer" },
         { key: "server_capture_interval_seconds", label: "Aufnahmeintervall (Sekunden)", type: "number", integer: true, group: "Zeitraffer" },
       ],
-      fields: [],
+      fields: [
+        { key: "speaker_volume", label: "Lautsprecher-Lautstaerke (%)", type: "number", min: 0, max: 100, step: 1, integer: true, slider: true, default: 80, section: "Audio & Gegensprechen" },
+        { key: "mic_gain_db", label: "Mikrofon-Verstaerkung (dB)", type: "number", min: 0, max: 42, step: 1, integer: true, slider: true, default: 24 },
+        { key: "talk_mic_mute", label: "Mikrofon beim Gegensprechen stumm", type: "checkbox", default: true },
+      ],
     },
   };
 }

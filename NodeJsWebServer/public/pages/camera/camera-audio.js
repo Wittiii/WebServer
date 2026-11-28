@@ -476,6 +476,7 @@ audioRefreshEl?.addEventListener("click", () => {
 
 // --- Push-to-Talk Intercom (32000 Hz Mono s16le over WebSocket -> ESP32 TCP:3234) ---
 let intercomActive = false;
+let intercomReady = false;
 let intercomWs = null;
 let intercomCtx = null;
 let intercomStream = null;
@@ -493,6 +494,7 @@ function setIntercomStatus(text, isError = false) {
 function stopIntercom() {
   const wasActive = intercomActive;
   intercomActive = false;
+  intercomReady = false;
 
   if (pttBtnEl) {
     pttBtnEl.classList.remove("is-talking");
@@ -540,6 +542,7 @@ async function startIntercom() {
   }
 
   intercomActive = true;
+  intercomReady = false;
   if (pttBtnEl) {
     pttBtnEl.classList.add("is-talking");
     pttBtnEl.textContent = "🔴 Mikrofon aktiv...";
@@ -581,6 +584,7 @@ async function startIntercom() {
       try {
         const msg = JSON.parse(ev.data);
         if (msg.type === "ready") {
+          intercomReady = true;
           setIntercomStatus(`🎙️ Live (${msg.host}:${msg.port})`);
         } else if (msg.type === "error") {
           setIntercomStatus(msg.message || "Gegensprech-Fehler", true);
@@ -623,7 +627,7 @@ async function startIntercom() {
       }
       intercomNode = new AudioWorkletNode(intercomCtx, "intercom-capture-processor");
       intercomNode.port.onmessage = (event) => {
-        if (intercomActive && intercomWs?.readyState === WebSocket.OPEN && event.data) {
+        if (intercomActive && intercomReady && intercomWs?.readyState === WebSocket.OPEN && event.data) {
           intercomWs.send(event.data);
         }
       };
@@ -635,7 +639,7 @@ async function startIntercom() {
       const srcRate = intercomCtx.sampleRate || 48000;
       const step = srcRate / 32000;
       processor.onaudioprocess = (e) => {
-        if (!intercomActive || intercomWs?.readyState !== WebSocket.OPEN) return;
+        if (!intercomActive || !intercomReady || intercomWs?.readyState !== WebSocket.OPEN) return;
         const input = e.inputBuffer.getChannelData(0);
         const outLen = Math.floor(input.length / step);
         const pcm = new Int16Array(outLen);

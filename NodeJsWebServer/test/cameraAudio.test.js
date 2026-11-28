@@ -150,6 +150,10 @@ test("cameraIntercomService authenticates WebSocket upgrades and bridges PCM byt
     resolveIp() {
       return "127.0.0.1";
     },
+    resolvePort() {
+      return tcpPort;
+    },
+    talkbackToken: "",
   });
 
   await new Promise((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
@@ -197,6 +201,114 @@ test("cameraIntercomService authenticates WebSocket upgrades and bridges PCM byt
     const combined = Buffer.concat(receivedChunks);
     assert.deepEqual(combined, pcmSample);
     assert.equal(tcpClosed, true);
+  } finally {
+    intercom.closeAll();
+    await new Promise((resolve) => httpServer.close(resolve));
+    await new Promise((resolve) => tcpServer.close(resolve));
+  }
+});
+
+test("cameraIntercomService performs AUTH <token> handshake before forwarding PCM and closes on ERR", async () => {
+  const validToken = "secret-talk-token";
+  let serverReply = "OK\n";
+  const receivedAuthLines = [];
+  const receivedPcm = [];
+
+  const tcpServer = net.createServer((sock) => {
+    let sawAuth = false;
+    let buf = Buffer.alloc(0);
+    sock.on("data", (chunk) => {
+      buf = Buffer.concat([buf, chunk]);
+      if (!sawAuth) {
+        const idx = buf.indexOf("\n");
+        if (idx !== -1) {
+          sawAuth = true;
+          receivedAuthLines.push(buf.slice(0, idx).toString("utf8"));
+          const rest = buf.slice(idx + 1);
+          sock.write(serverReply);
+          if (rest.length > 0) receivedPcm.push(rest);
+        }
+      } else {
+        receivedPcm.push(chunk);
+      }
+    });
+  });
+
+  await new Promise((resolve) => tcpServer.listen(0, "127.0.0.1", resolve));
+  const tcpPort = tcpServer.address().port;
+
+  const httpServer = http.createServer((_req, res) => {
+    res.writeHead(404);
+    res.end();
+  });
+
+  const intercom = attachCameraIntercomWebSocket(httpServer, {
+    sessionMiddleware(req, _res, next) {
+      req.session = { user: { username: "admin" } };
+      next();
+    },
+    getCamera() {
+      return {
+        cameraId: "esp32-p4-cam-01",
+        capabilities: { intercom: true, intercomPort: tcpPort },
+      };
+    },
+    resolveIp() {
+      return "127.0.0.1";
+    },
+    resolvePort() {
+      return tcpPort;
+    },
+    talkbackToken: validToken,
+  });
+
+  await new Promise((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
+  const httpPort = httpServer.address().port;
+
+  try {
+    // 1. Valid AUTH -> receives OK -> forwards PCM
+    const pcmSample = Buffer.from([0x11, 0x22, 0x33, 0x44]);
+    const readyMsg = await new Promise((resolve, reject) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${httpPort}/ws/camera/intercom?cameraId=esp32-p4-cam-01`);
+      ws.once("error", reject);
+      ws.on("message", (data, isBinary) => {
+        if (!isBinary) {
+          const parsed = JSON.parse(data.toString());
+          if (parsed.type === "ready") {
+            ws.send(pcmSample, { binary: true }, () => {
+              setTimeout(() => {
+                ws.close();
+                resolve(parsed);
+              }, 40);
+            });
+          } else if (parsed.type === "error") {
+            reject(new Error(parsed.message));
+          }
+        }
+      });
+    });
+
+    assert.equal(readyMsg.type, "ready");
+    assert.equal(readyMsg.authenticated, true);
+    assert.equal(receivedAuthLines[0], `AUTH ${validToken}`);
+    assert.deepEqual(Buffer.concat(receivedPcm), pcmSample);
+
+    // 2. Rejected AUTH (ERR) -> sends error and closes
+    serverReply = "ERR\n";
+    const errMsg = await new Promise((resolve, reject) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${httpPort}/ws/camera/intercom?cameraId=esp32-p4-cam-01`);
+      ws.once("error", reject);
+      ws.on("message", (data, isBinary) => {
+        if (!isBinary) {
+          const parsed = JSON.parse(data.toString());
+          if (parsed.type === "error") {
+            resolve(parsed);
+          }
+        }
+      });
+    });
+    assert.equal(errMsg.type, "error");
+    assert.ok(errMsg.message.includes("abgelehnt"));
   } finally {
     intercom.closeAll();
     await new Promise((resolve) => httpServer.close(resolve));

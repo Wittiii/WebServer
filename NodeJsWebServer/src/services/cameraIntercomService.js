@@ -35,6 +35,34 @@ function defaultResolveCameraIp(camera) {
   return null;
 }
 
+function defaultResolveCameraPort(camera) {
+  try {
+    const { topics } = require("../mqttBroker");
+    const rawConfig = topics.get(`${camera.mqttTopicBase}/status/config`)?.lastMessage || "";
+    if (rawConfig) {
+      const parsed = JSON.parse(rawConfig);
+      const port = Number(parsed?.talkback_port);
+      if (Number.isInteger(port) && port >= 1 && port <= 65535) {
+        return port;
+      }
+    }
+  } catch {
+    // Fall back to configured default port.
+  }
+  return Number(camera.capabilities?.intercomPort || DEFAULT_INTERCOM_PORT);
+}
+
+function resolveTalkbackToken(options = {}) {
+  if (options.talkbackToken !== undefined) {
+    return String(options.talkbackToken || "").trim();
+  }
+  return String(
+    process.env.CAMERA_ESP32_P4_TALKBACK_TOKEN ||
+    process.env.TALKBACK_TOKEN ||
+    ""
+  ).trim();
+}
+
 function rejectUpgrade(socket, statusCode, message) {
   try {
     socket.write(`HTTP/1.1 ${statusCode} ${message}\r\nConnection: close\r\n\r\n`);
@@ -59,6 +87,7 @@ function attachCameraIntercomWebSocket(server, options = {}) {
   const sessionMiddleware = options.sessionMiddleware;
   const getCamera = options.getCamera || getCameraConfigById;
   const resolveIp = options.resolveIp || defaultResolveCameraIp;
+  const resolvePort = options.resolvePort || defaultResolveCameraPort;
   const tcpConnect = options.tcpConnect || ((opts) => net.createConnection(opts));
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: 128 * 1024 });
@@ -105,7 +134,8 @@ function attachCameraIntercomWebSocket(server, options = {}) {
       return rejectUpgrade(socket, 409, "Camera IP Unavailable");
     }
 
-    const targetPort = Number(camera.capabilities.intercomPort || DEFAULT_INTERCOM_PORT);
+    const targetPort = Number(resolvePort(camera) || camera.capabilities.intercomPort || DEFAULT_INTERCOM_PORT);
+    const talkbackToken = resolveTalkbackToken(options);
 
     // Replace any stale/previous intercom session so only one speaker streams to the ESP32 at a time.
     for (const prev of [...activeSessions]) {
@@ -125,9 +155,10 @@ function attachCameraIntercomWebSocket(server, options = {}) {
       }
 
       let connected = false;
+      let authenticated = !talkbackToken;
+      let authBuffer = "";
 
-      tcpSocket.once("connect", () => {
-        connected = true;
+      const notifyReady = () => {
         if (typeof tcpSocket.setTimeout === "function") {
           tcpSocket.setTimeout(0);
         }
@@ -140,14 +171,58 @@ function attachCameraIntercomWebSocket(server, options = {}) {
               sampleRate: 32000,
               channels: 1,
               format: "s16le",
+              authenticated: Boolean(talkbackToken),
             })
           );
+        }
+      };
+
+      const onAuthData = (chunk) => {
+        authBuffer += chunk.toString("utf8");
+        if (authBuffer.length > 256) {
+          tcpSocket.removeListener("data", onAuthData);
+          if (wsClient.readyState === 1) {
+            wsClient.send(JSON.stringify({ type: "error", message: "Unerwartete Antwort bei Gegensprech-AUTH" }));
+          }
+          closeSession(entry);
+          return;
+        }
+        const newlineIdx = authBuffer.indexOf("\n");
+        if (newlineIdx === -1) return;
+        tcpSocket.removeListener("data", onAuthData);
+        const reply = authBuffer.slice(0, newlineIdx).trim();
+        if (reply === "OK") {
+          authenticated = true;
+          notifyReady();
+        } else {
+          if (wsClient.readyState === 1) {
+            wsClient.send(
+              JSON.stringify({
+                type: "error",
+                message: "Gegensprech-Authentifizierung abgelehnt (CAMERA_ESP32_P4_TALKBACK_TOKEN pruefen)",
+              })
+            );
+          }
+          closeSession(entry);
+        }
+      };
+
+      tcpSocket.once("connect", () => {
+        connected = true;
+        if (talkbackToken) {
+          tcpSocket.on("data", onAuthData);
+          tcpSocket.write(`AUTH ${talkbackToken}\n`);
+        } else {
+          notifyReady();
         }
       });
 
       tcpSocket.once("timeout", () => {
-        if (!connected && wsClient.readyState === 1) {
-          wsClient.send(JSON.stringify({ type: "error", message: "TCP-Verbindung zur Kamera (Port 3234) Zeitueberschreitung" }));
+        if ((!connected || !authenticated) && wsClient.readyState === 1) {
+          const msg = !connected
+            ? `TCP-Verbindung zur Kamera (Port ${targetPort}) Zeitueberschreitung`
+            : "Keine AUTH-Antwort von der Kamera erhalten (Token/Firmware pruefen)";
+          wsClient.send(JSON.stringify({ type: "error", message: msg }));
         }
         closeSession(entry);
       });
@@ -172,7 +247,7 @@ function attachCameraIntercomWebSocket(server, options = {}) {
       });
 
       wsClient.on("message", (data, isBinary) => {
-        if (!isBinary) return;
+        if (!isBinary || !authenticated) return;
         if (tcpSocket.destroyed || !tcpSocket.writable) return;
         const buf = Buffer.isBuffer(data) ? data : Buffer.from(data);
         if (buf.length > 0) {
