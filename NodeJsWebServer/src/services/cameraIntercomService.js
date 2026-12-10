@@ -15,7 +15,10 @@ function isValidTargetHost(host) {
 }
 
 function defaultResolveCameraIp(camera) {
-  const override = String(process.env.CAMERA_ESP32_P4_INTERCOM_HOST || "").trim();
+  const envPrefix = camera?.archive?.envPrefix;
+  const override = String(
+    (envPrefix ? process.env[`${envPrefix}_INTERCOM_HOST`] : "") || ""
+  ).trim();
   if (isValidTargetHost(override)) return override;
 
   const { topics } = require("../mqttBroker");
@@ -52,11 +55,13 @@ function defaultResolveCameraPort(camera) {
   return Number(camera.capabilities?.intercomPort || DEFAULT_INTERCOM_PORT);
 }
 
-function resolveTalkbackToken(options = {}) {
+function resolveTalkbackToken(options = {}, camera = null) {
   if (options.talkbackToken !== undefined) {
     return String(options.talkbackToken || "").trim();
   }
+  const envPrefix = camera?.archive?.envPrefix;
   return String(
+    (envPrefix ? process.env[`${envPrefix}_TALKBACK_TOKEN`] : "") ||
     process.env.CAMERA_ESP32_P4_TALKBACK_TOKEN ||
     process.env.TALKBACK_TOKEN ||
     ""
@@ -135,7 +140,7 @@ function attachCameraIntercomWebSocket(server, options = {}) {
     }
 
     const targetPort = Number(resolvePort(camera) || camera.capabilities.intercomPort || DEFAULT_INTERCOM_PORT);
-    const talkbackToken = resolveTalkbackToken(options);
+    const talkbackToken = resolveTalkbackToken(options, camera);
 
     // Replace any stale/previous intercom session so only one speaker streams to the ESP32 at a time.
     for (const prev of [...activeSessions]) {

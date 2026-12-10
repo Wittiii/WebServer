@@ -15,9 +15,12 @@ test('full server startup, protected APIs, login and orderly shutdown use only a
     ESP32_TRANSCODE_ENABLED: 'false',
     DIAGNOSTICS_ENABLED: 'false', DIAGNOSTICS_DIR: path.join(directory, 'diagnostics'),
     CAMERA_PI_TIMELAPSE_ENABLED: 'false', CAMERA_ESP32_TIMELAPSE_ENABLED: 'false', CAMERA_DFR1154_TIMELAPSE_ENABLED: 'false',
+    CAMERA_ESP32_P4_TIMELAPSE_ENABLED: 'false', CAMERA_ESP32_P4_NANO_TIMELAPSE_ENABLED: 'false',
     CAMERA_PI_TIMELAPSE_DIR: path.join(directory, 'pi'),
     CAMERA_ESP32_TIMELAPSE_DIR: path.join(directory, 'esp'),
     CAMERA_DFR1154_TIMELAPSE_DIR: path.join(directory, 'dfr'),
+    CAMERA_ESP32_P4_TIMELAPSE_DIR: path.join(directory, 'p4'),
+    CAMERA_ESP32_P4_NANO_TIMELAPSE_DIR: path.join(directory, 'p4-nano'),
   });
   delete process.env.TRUST_PROXY;
   fs.mkdirSync(process.env.DIAGNOSTICS_DIR);

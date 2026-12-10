@@ -34,3 +34,18 @@ paths:
   # Browser-WebRTC-Pfad mit Opus-Audio für esp32-p4-cam-01
   esp32-p4-cam-01-webrtc:
     source: publisher
+
+  # Waveshare ESP32-P4-NANO (H.264 + AAC-LC) mit Ethernet-First & WLAN-Fallback
+  esp32-p4-nano-01:
+    source: publisher
+    runOnReady: >-
+      ffmpeg -use_wallclock_as_timestamps 1 -fflags +nobuffer+discardcorrupt
+      -rtsp_transport tcp -i rtsp://127.0.0.1:$RTSP_PORT/$MTX_PATH
+      -c:v copy -c:a libopus -b:a 64k -ar 48000 -ac 1 -af aresample=async=1
+      -avoid_negative_ts make_zero -max_interleave_delta 0 -rtsp_transport tcp
+      -f rtsp rtsp://127.0.0.1:$RTSP_PORT/esp32-p4-nano-01-webrtc
+    runOnReadyRestart: yes
+
+  # Browser-WebRTC-Pfad mit Opus-Audio für esp32-p4-nano-01
+  esp32-p4-nano-01-webrtc:
+    source: publisher

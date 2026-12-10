@@ -15,19 +15,27 @@ const cameraAudioService = require("../src/services/cameraAudioService");
 const { attachCameraIntercomWebSocket } = require("../src/services/cameraIntercomService");
 const { ensureLocalTlsCredentials, getCertificateExpirationInfo, startTlsAutoReload } = require("../src/services/localHttpsService");
 
-test("Only esp32-p4-cam-01 exposes audio capabilities and separate -webrtc path", () => {
+test("Only esp32-p4 cameras expose audio capabilities and separate -webrtc paths", () => {
   const cameras = getCameraConfigs("localhost");
-  const p4 = cameras.find((c) => c.cameraId === "esp32-p4-cam-01");
-  const others = cameras.filter((c) => c.cameraId !== "esp32-p4-cam-01");
+  const p4Ids = ["esp32-p4-cam-01", "esp32-p4-nano-01"];
+  const p4Cameras = cameras.filter((c) => c.kind === "esp32-p4");
+  const others = cameras.filter((c) => c.kind !== "esp32-p4");
 
-  assert.ok(p4);
-  assert.equal(p4.capabilities.audio, true);
-  assert.equal(p4.capabilities.audioCodec, "aac");
-  assert.equal(p4.capabilities.webrtcAudioCodec, "opus");
-  assert.equal(p4.capabilities.requiresTranscode, false);
-  assert.equal(p4.urls.rtsp, "rtsp://localhost:8554/esp32-p4-cam-01");
-  assert.equal(p4.urls.webrtcPage, "http://localhost:8889/esp32-p4-cam-01-webrtc");
-  assert.equal(p4.urls.webrtcWhep, "http://localhost:8889/esp32-p4-cam-01-webrtc/whep");
+  assert.deepEqual(p4Cameras.map((c) => c.cameraId), p4Ids);
+  for (const cam of p4Cameras) {
+    assert.equal(cam.capabilities.audio, true);
+    assert.equal(cam.capabilities.audioCodec, "aac");
+    assert.equal(cam.capabilities.webrtcAudioCodec, "opus");
+    assert.equal(cam.capabilities.intercom, true);
+    assert.equal(cam.capabilities.requiresTranscode, false);
+    assert.equal(cam.urls.rtsp, `rtsp://localhost:8554/${cam.streamPath}`);
+    assert.equal(cam.urls.webrtcPage, `http://localhost:8889/${cam.streamPath}-webrtc`);
+    assert.equal(cam.urls.webrtcWhep, `http://localhost:8889/${cam.streamPath}-webrtc/whep`);
+  }
+
+  const nano = p4Cameras.find((c) => c.cameraId === "esp32-p4-nano-01");
+  assert.equal(nano.capabilities.hasEthernet, true);
+  assert.equal(nano.mqttTopicBase, "camera/esp32-p4-nano-01");
 
   for (const cam of others) {
     assert.equal(Boolean(cam.capabilities?.audio), false);
@@ -108,6 +116,16 @@ test("cameraAudioService handles audio_db threshold, cooldown, timelapse markers
     const deleted = await cameraAudioService.deleteAudioClip("esp32-p4-cam-01", clips[0].name);
     assert.equal(deleted, true);
     assert.equal((await cameraAudioService.listAudioClips("esp32-p4-cam-01")).length, 0);
+
+    // Nano board also triggers independently on its own MQTT audio_db topic
+    const nanoEv = await cameraAudioService.ingestCameraAudioMessage(
+      "camera/esp32-p4-nano-01/status/audio_db",
+      "-19.5",
+      { runner: fakeRunner, awaitSideEffects: true }
+    );
+    assert.ok(nanoEv);
+    assert.equal(nanoEv.cameraId, "esp32-p4-nano-01");
+    assert.equal(nanoEv.db, -19.5);
   } finally {
     cameraAudioService.resetCameraAudioStateForTests();
     if (prevDir === undefined) delete process.env.CAMERA_AUDIO_DATA_DIR;

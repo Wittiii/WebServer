@@ -284,6 +284,7 @@ function buildCameraOverview(config) {
   const talkMicMuteValue = getLatestTopicValue(statusTopics, "talk_mic_mute");
   const talkActiveValue = getLatestTopicValue(statusTopics, "talk_active");
   const sensorValue = getLatestTopicValue(statusTopics, "sensor");
+  const networkInterfaceValue = getLatestTopicValue(statusTopics, "network_interface");
 
   const directClient = getClientSnapshot(config.mqttClientId);
   const fallbackClient =
@@ -315,6 +316,15 @@ function buildCameraOverview(config) {
   const parsedTalkActive =
     parseBoolean(talkActiveValue) ??
     (typeof streamStatus?.talk_active === "boolean" ? streamStatus.talk_active : null);
+  const networkInterface =
+    String(
+      networkInterfaceValue ||
+      streamStatus?.network_interface ||
+      reportedConfig?.network_interface ||
+      ""
+    ).trim().toLowerCase() || null;
+  const hasEthernet =
+    parseBoolean(reportedConfig?.has_ethernet) ?? (config.capabilities?.hasEthernet ?? null);
   const streamConfig = {
     ...(streamStatus && typeof streamStatus === "object" ? streamStatus : {}),
     ...(reportedConfig && typeof reportedConfig === "object" ? reportedConfig : {}),
@@ -456,6 +466,8 @@ function buildCameraOverview(config) {
       cameraRecoveryCount: Number(cameraRecoveryCountValue || 0),
       mqttPublishFailures: Number(mqttPublishFailuresValue || 0),
       wifiRssi: wifiRssiValue === "" ? null : Number(wifiRssiValue),
+      networkInterface,
+      hasEthernet,
       uptimeSeconds: Number(uptimeValue || 0),
       freeHeapBytes: Number(freeHeapValue || 0),
       minFreeHeapBytes: sensorStatus && Number.isFinite(Number(sensorStatus.min_free_heap_bytes))

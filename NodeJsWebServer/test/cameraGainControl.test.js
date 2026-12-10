@@ -769,3 +769,28 @@ test("ESP32-P4 audio/talkback controls validate and publish; sensor & audio stat
     assert.equal(badRes.statusCode, 400);
   }
 });
+
+test("ESP32-P4-NANO exposes Ethernet-first network interface status and same audio controls", async () => {
+  const { controller, published, topics } = controllerWithBroker();
+  const nano = cameraConfig.getCameraConfigs("localhost").find((item) => item.cameraId === "esp32-p4-nano-01");
+  assert.ok(nano);
+  const now = Date.now();
+  topics.set(`${nano.mqttTopicBase}/status/online`, { lastMessage: "true", timestamp: now });
+  topics.set(`${nano.mqttTopicBase}/status/network_interface`, { lastMessage: "eth", timestamp: now });
+  topics.set(`${nano.mqttTopicBase}/status/config`, { lastMessage: JSON.stringify({ has_ethernet: true, network_interface: "eth", talkback_port: 3234 }), timestamp: now });
+
+  const overviewRes = response();
+  controller.getOverview({ hostname: "localhost" }, overviewRes);
+  const overview = overviewRes.body.cameras.find((item) => item.cameraId === nano.cameraId);
+  assert.equal(overview.status.networkInterface, "eth");
+  assert.equal(overview.status.hasEthernet, true);
+  assert.equal(overview.audio.supported, true);
+
+  const cmdRes = response();
+  await controller.sendCommand({
+    hostname: "localhost",
+    body: { cameraId: nano.cameraId, action: "set", settings: { speaker_volume: 70 } },
+  }, cmdRes);
+  assert.equal(cmdRes.statusCode, 200);
+  assert.equal(published[0].topic, "camera/esp32-p4-nano-01/cmd/set");
+});

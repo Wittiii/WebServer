@@ -280,19 +280,20 @@ function createDfr1154CameraConfig(hostname, mediaConfig) {
   };
 }
 
-function createEsp32P4CameraConfig(hostname, mediaConfig) {
-  const cameraId = process.env.CAMERA_ESP32_P4_ID || "esp32-p4-cam-01";
+function createEsp32P4BoardConfig(hostname, mediaConfig, options = {}) {
+  const envPrefix = options.envPrefix || "CAMERA_ESP32_P4";
+  const cameraId = process.env[`${envPrefix}_ID`] || options.defaultId || "esp32-p4-cam-01";
   const mqttTopicBase = trimSlashes(
-    process.env.CAMERA_ESP32_P4_TOPIC_BASE || `camera/${cameraId}`,
+    process.env[`${envPrefix}_TOPIC_BASE`] || `camera/${cameraId}`,
     { trailing: true }
   );
-  const mqttClientId = process.env.CAMERA_ESP32_P4_MQTT_CLIENT_ID || cameraId;
-  const streamPath = trimSlashes(process.env.CAMERA_ESP32_P4_STREAM_PATH || cameraId);
-  const webrtcPath = trimSlashes(process.env.CAMERA_ESP32_P4_WEBRTC_PATH || `${streamPath}-webrtc`);
+  const mqttClientId = process.env[`${envPrefix}_MQTT_CLIENT_ID`] || cameraId;
+  const streamPath = trimSlashes(process.env[`${envPrefix}_STREAM_PATH`] || cameraId);
+  const webrtcPath = trimSlashes(process.env[`${envPrefix}_WEBRTC_PATH`] || `${streamPath}-webrtc`);
 
   return {
     cameraId,
-    label: process.env.CAMERA_ESP32_P4_LABEL || "ESP32-P4 Kamera",
+    label: process.env[`${envPrefix}_LABEL`] || options.defaultLabel || "ESP32-P4 Kamera",
     kind: "esp32-p4",
     mqttClientId,
     mqttTopicBase,
@@ -303,8 +304,8 @@ function createEsp32P4CameraConfig(hostname, mediaConfig) {
     urls: buildUrls({ ...mediaConfig, streamPath, webrtcPath }),
     archive: {
       type: "server_capture",
-      localDir: process.env.CAMERA_ESP32_P4_TIMELAPSE_DIR || "",
-      envPrefix: "CAMERA_ESP32_P4",
+      localDir: process.env[`${envPrefix}_TIMELAPSE_DIR`] || "",
+      envPrefix,
     },
     capabilities: {
       h264: true,
@@ -312,12 +313,13 @@ function createEsp32P4CameraConfig(hostname, mediaConfig) {
       audioCodec: "aac",
       webrtcAudioCodec: "opus",
       intercom: true,
-      intercomPort: Number(process.env.CAMERA_ESP32_P4_INTERCOM_PORT || 3234),
+      intercomPort: Number(process.env[`${envPrefix}_INTERCOM_PORT`] || 3234),
       directRtsp: true,
       requiresTranscode: false,
       serverTimelapse: true,
       timelapse: true,
-      network: "wifi6-via-esp32-c6",
+      ...(options.hasEthernet ? { hasEthernet: true } : {}),
+      network: options.network || "wifi6-via-esp32-c6",
     },
     // The P4 acknowledges every command on status/command/<request-id>.
     requiresCommandAck: true,
@@ -380,6 +382,25 @@ function createEsp32P4CameraConfig(hostname, mediaConfig) {
   };
 }
 
+function createEsp32P4CameraConfig(hostname, mediaConfig) {
+  return createEsp32P4BoardConfig(hostname, mediaConfig, {
+    envPrefix: "CAMERA_ESP32_P4",
+    defaultId: "esp32-p4-cam-01",
+    defaultLabel: "ESP32-P4 Kamera",
+    network: "wifi6-via-esp32-c6",
+  });
+}
+
+function createEsp32P4NanoCameraConfig(hostname, mediaConfig) {
+  return createEsp32P4BoardConfig(hostname, mediaConfig, {
+    envPrefix: "CAMERA_ESP32_P4_NANO",
+    defaultId: "esp32-p4-nano-01",
+    defaultLabel: "ESP32-P4-NANO Kamera",
+    hasEthernet: true,
+    network: "ethernet-first-wifi-fallback",
+  });
+}
+
 function getMediaConfig(hostname = "localhost") {
   const mediaHost = process.env.MEDIA_MTX_PUBLIC_HOST || hostname;
   const webrtcPort = toNumber(process.env.MEDIA_MTX_WEBRTC_PORT, 8889);
@@ -405,6 +426,7 @@ function getCameraConfigs(hostname = "localhost") {
     createEsp32CameraConfig(hostname, mediaConfig),
     createDfr1154CameraConfig(hostname, mediaConfig),
     createEsp32P4CameraConfig(hostname, mediaConfig),
+    createEsp32P4NanoCameraConfig(hostname, mediaConfig),
   ];
 }
 

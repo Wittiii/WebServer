@@ -607,6 +607,7 @@ function renderState(camera) {
       <div><strong>WLAN / MQTT Reconnects</strong><span>${escapeHtml(camera.status.wifiReconnectCount ?? 0)} / ${escapeHtml(camera.status.mqttReconnectCount ?? 0)}</span></div>
       <div><strong>Kamera-Recovery</strong><span>${escapeHtml(camera.status.cameraRecoveryCount ?? 0)}</span></div>
       <div><strong>MQTT Publish-Fehler</strong><span>${escapeHtml(camera.status.mqttPublishFailures ?? 0)}</span></div>
+      ${camera.status.networkInterface ? `<div><strong>Netzwerk</strong><span>${camera.status.networkInterface === "eth" ? "LAN (Ethernet)" : camera.status.networkInterface === "wifi" ? "WLAN" : escapeHtml(camera.status.networkInterface)}</span></div>` : ""}
       <div><strong>WLAN Signal</strong><span>${camera.status.wifiRssi != null ? `${escapeHtml(camera.status.wifiRssi)} dBm` : "-"}</span></div>
       <div><strong>Geraete-Laufzeit</strong><span>${camera.status.uptimeSeconds ? `${escapeHtml(camera.status.uptimeSeconds)} s` : "-"}</span></div>
       <div><strong>Freier Geraetespeicher</strong><span>${camera.status.freeHeapBytes ? escapeHtml(formatBytes(camera.status.freeHeapBytes)) : "-"}</span></div>
